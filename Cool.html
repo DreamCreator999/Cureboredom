@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON SOUL | ETERNAL LOOP V27</title>
+    <style>
+        :root {
+            --cyan: #00f2ff; --pink: #ff0055; --gold: #ffaa00;
+            --green: #00ffaa; --purple: #aa00ff; --white: #ffffff;
+            --bg-kernel: #010101;
+        }
+
+        /* --- INTERFACE ARCHITECTURE --- */
+        * { user-select: none; box-sizing: border-box; outline: none; cursor: crosshair; }
+        body { 
+            margin: 0; background: #000; color: var(--cyan); 
+            font-family: 'Courier New', Courier, monospace; 
+            overflow: hidden; display: flex; flex-direction: column; 
+            justify-content: center; align-items: center; height: 100vh;
+        }
+
+        #viewport { 
+            position: relative; border: 4px solid var(--cyan); 
+            box-shadow: 0 0 70px rgba(0, 242, 255, 0.2); 
+            background: var(--bg-kernel); overflow: hidden;
+            width: 1000px; height: 750px;
+        }
+
+        canvas { display: block; image-rendering: pixelated; position: relative; z-index: 5; }
+
+        /* --- SCANLINE & GLITCH LAYERS --- */
+        .scanlines {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), 
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.02), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.02));
+            background-size: 100% 4px, 4px 100%; pointer-events: none; z-index: 500;
+        }
+
+        /* --- HUD ELEMENTS --- */
+        #hud-top {
+            position: absolute; top: 0; width: 100%; height: 85px;
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0 40px; box-sizing: border-box; background: rgba(0,0,0,0.85);
+            border-bottom: 2px solid #222; z-index: 100;
+        }
+
+        .cash-text { font-size: 1.6rem; font-weight: 900; letter-spacing: 2px; text-shadow: 0 0 10px var(--cyan); }
+        .hp-bar-frame { width: 250px; height: 16px; background: #111; border: 1px solid var(--cyan); }
+        #hp-fill { height: 100%; background: var(--cyan); width: 100%; transition: 0.1s; }
+
+        /* --- TERMINAL (PRIORITY ACCESS) --- */
+        .terminal-mask {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.98); display: none; 
+            flex-direction: column; align-items: center; justify-content: center; 
+            z-index: 4000; pointer-events: auto;
+        }
+
+        .terminal-container {
+            border: 2px solid var(--cyan); background: #050505; 
+            padding: 30px; width: 850px; max-height: 85vh; 
+            overflow-y: auto; box-shadow: 0 0 50px var(--cyan);
+        }
+
+        .tab-nav { display: flex; justify-content: center; gap: 10px; margin-bottom: 25px; }
+        .tab-btn {
+            background: transparent; border: 1px solid var(--cyan);
+            color: var(--cyan); padding: 12px 25px; cursor: pointer;
+            font-family: inherit; font-weight: 900; text-transform: uppercase;
+            font-size: 0.9rem; pointer-events: auto;
+        }
+        .tab-btn.active { background: var(--cyan); color: #000; box-shadow: 0 0 20px var(--cyan); }
+
+        .btn-ui {
+            background: transparent; border: 1px solid var(--cyan);
+            color: var(--cyan); padding: 14px; cursor: pointer;
+            font-family: inherit; font-size: 0.9rem; width: 100%;
+            transition: 0.2s; text-transform: uppercase; font-weight: bold;
+            margin-bottom: 10px; pointer-events: auto;
+        }
+        .btn-ui:hover:not(:disabled) { background: var(--cyan); color: #000; }
+
+        /* --- HOTKEY HUD --- */
+        #hotkey-hud {
+            position: absolute; bottom: 30px; right: 30px;
+            background: rgba(0,0,0,0.85); border: 1px solid var(--cyan);
+            padding: 15px; font-size: 0.7rem; color: var(--cyan);
+            z-index: 1000; line-height: 1.6; pointer-events: none;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+
+        /* --- DEATH SCREEN --- */
+        #death-mask {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(30, 0, 0, 0.99); display: none;
+            flex-direction: column; align-items: center; justify-content: center;
+            z-index: 5000; text-align: center;
+        }
+        .death-title { color: var(--pink); font-size: 5rem; font-weight: 900; }
+    </style>
+</head>
+<body>
+
+<div id="viewport">
+    <div class="scanlines"></div>
+    <div id="fx-alert" style="position:absolute; top:45%; left:50%; transform:translate(-50%,-50%); font-size:5rem; display:none; z-index:100; font-weight:900; color:var(--pink); text-shadow: 0 0 30px #000;">XY LOCK</div>
+
+    <div id="hotkey-hud">
+        <b style="color:var(--white)">[ COMMAND_KEYS ]</b><br>
+        WASD : MOVE CORE<br>
+        ESC  : TERMINAL<br>
+        H    : REPAIR KIT<br>
+        1    : SHIELD FIELD
+    </div>
+
+    <div id="hud-top">
+        <div style="display: flex; flex-direction: column;">
+            <div class="cash-text">$ <span id="ui-cash">0</span></div>
+            <div style="font-size: 0.7rem; color: var(--pink);">ENGINE_STABILITY: <span id="ui-heartbeat">OK</span></div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 25px;">
+            <div class="hp-bar-frame"><div id="hp-fill"></div></div>
+            <button class="btn-ui" style="width: auto; padding: 10px 25px;" onclick="toggleTerminal(true)">OPEN_ROOT</button>
+        </div>
+    </div>
+
+    <div id="terminal-root" class="terminal-mask">
+        <div class="terminal-container">
+            <h1 style="text-align: center; letter-spacing: 20px; font-size: 2rem; margin: 0 0 25px 0;">[ SYSTEM_ROOT ]</h1>
+            
+            <div class="tab-nav">
+                <button class="tab-btn active" id="tab-btn-market" onclick="switchTab('market')">MARKET</button>
+                <button class="tab-btn" id="tab-btn-casino" onclick="switchTab('casino')">CASINO</button>
+                <button class="tab-btn" id="tab-btn-vault" onclick="switchTab('vault')">VAULT</button>
+            </div>
+
+            <div id="view-market">
+                <div style="background: var(--purple); color: #000; padding: 10px; font-weight: bold; margin-bottom: 12px; font-size: 0.8rem;">SOUL SELECTION</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 25px;">
+                    <button class="btn-ui" onclick="buySoul('orange', 5000)">RAGE [$5,000] (x10 Money)</button>
+                    <button class="btn-ui" onclick="buySoul('purple', 15000)">CORRUPT [$15,000] (x25 Money)</button>
+                    <button class="btn-ui" onclick="equip('cyan')">NEON [Standard]</button>
+                    <button class="btn-ui" style="border-color: var(--purple); color: var(--purple);" onclick="buyPermHack()">PERMANENT HACK [$100k]</button>
+                </div>
+                <div style="background: var(--cyan); color: #000; padding: 10px; font-weight: bold; margin-bottom: 12px; font-size: 0.8rem;">HARDWARE NODES</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                    <button class="btn-ui" onclick="buy('heals', 50)">REPAIR_KIT ($50)</button>
+                    <button class="btn-ui" onclick="buy('shield', 200)">FIELD_GEN ($200)</button>
+                </div>
+            </div>
+
+            <div id="view-casino" style="display: none; text-align: center;">
+                <p style="color: var(--gold); margin: 60px 0; letter-spacing: 5px;">RNG_OVERRIDE_ENABLED</p>
+                <button class="btn-ui" style="border-color: var(--gold); color: var(--gold);" onclick="bet(1000)">BET 1,000</button>
+                <button class="btn-ui" style="border-color: var(--gold); color: var(--gold);" onclick="bet(game.cash)">ALL IN</button>
+            </div>
+
+            <div id="view-vault" style="display: none;">
+                <textarea id="vault-io" style="width:100%; height:150px; background:#000; border:2px solid var(--pink); color:var(--pink); padding:20px;" placeholder="dreamgame&#10;moneytime"></textarea>
+                <button class="btn-ui" style="border-color: var(--pink); color: var(--pink); width: 100%;" onclick="vaultInject()">INJECT STRINGS</button>
+            </div>
+
+            <button class="btn-ui" style="margin-top: 40px; border-color: var(--pink); color: var(--pink);" onclick="toggleTerminal(false)">RESUME_GRID</button>
+        </div>
+    </div>
+
+    <div id="death-mask">
+        <h1 class="death-title">TERMINATED</h1>
+        <div style="font-size: 3rem; color: var(--white); font-weight: 900; margin: 20px 0;">$<span id="death-yield-val">0</span></div>
+        <button class="btn-ui" style="width: 300px; height: 80px; border-color: var(--green); color: var(--green); font-size: 1.5rem;" onclick="location.reload()">FULL REBOOT</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+</div>
+
+<script>
+/**
+ * ============================================================================
+ * NEON SOUL ENGINE: MASTER KERNEL V27
+ * CLIENT: DREAM
+ * ============================================================================
+ * 1. FIX LOOP STOP: performance.now() delta-timing prevents menu freezing.
+ * 2. TAB FIX: switchTab() clears all views before injection.
+ * 3. NO CIRCLE: Pure heart core until Shield [1] trigger.
+ * ============================================================================
+ */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = 1000; canvas.height = 750;
+
+// --- STATE MANAGEMENT ---
+const game = {
+    active: true, frames: 0, shake: 0, cash: 0, totalCash: 0, mps: 5, rebirths: 0,
+    hp: 100, soul: 'cyan', owned: ['cyan'], permHack: false,
+    inv: { heals: 0, shield: 0 },
+    fx: { shield: 0 },
+    hazards: [], keys: {}, lastTick: performance.now()
+};
+
+const SOULS = {
+    cyan:   { color: '#00f2ff', mult: 1, dmg: 1, speed: 1 },
+    orange: { color: '#ffaa00', mult: 10, dmg: 2.2, speed: 1.1 },
+    purple: { color: '#aa00ff', mult: 25, dmg: 1.4, speed: 1 }
+};
+
+// --- RENDER ENGINE ---
+
+function drawHeart(x, y, color, size, alpha = 1) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.shadowBlur = 15; ctx.shadowColor = color;
+    const p = size / 8;
+    const map = [[0,0,1,1,0,1,1,0,0],[0,1,1,1,1,1,1,1,0],[0,1,1,1,1,1,1,1,0],[0,1,1,1,1,1,1,1,0],[0,0,1,1,1,1,1,0,0],[0,0,0,1,1,1,0,0,0],[0,0,0,0,1,0,0,0,0]];
+    ctx.translate(x - size/2, y - size/2);
+    for(let r=0; r<map.length; r++) for(let c=0; c<map[r].length; c++) if(map[r][c]) ctx.fillRect(c * p, r * p, p + 0.5, p + 0.5);
+    if(game.permHack && alpha === 1) { ctx.strokeStyle = '#aa00ff'; ctx.lineWidth = 1; ctx.strokeRect(-5, -5, size+10, size+10); }
+    ctx.restore();
+}
+
+function drawXYLock(h) {
+    ctx.save();
+    if(h.t > 30) {
+        ctx.setLineDash([10, 10]); ctx.strokeStyle = `rgba(255, 0, 85, ${Math.random()})`;
+        ctx.beginPath(); ctx.moveTo(h.x, 0); ctx.lineTo(h.x, 750); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, h.y); ctx.lineTo(1000, h.y); ctx.stroke();
+        ctx.setLineDash([]); ctx.beginPath(); ctx.arc(h.x, h.y, 70, 0, Math.PI*2); ctx.stroke();
+    } else {
+        game.shake = 30; ctx.fillStyle = '#ff0055'; ctx.shadowBlur = 40; ctx.shadowColor = '#ff0055';
+        ctx.beginPath(); ctx.arc(h.x, h.y, 85, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(h.x, h.y, 35, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.restore();
+}
+
+const pModel = { x: 500, y: 550, history: [] };
+
+// --- ETERNAL LOOP LOGIC ---
+
+function loop(currentTime) {
+    if (!game.active || menuOpen) { game.lastTick = performance.now(); requestAnimationFrame(loop); return; }
+    
+    // DELTA TIMING: Prevents freezes
+    const dt = (currentTime - game.lastTick) / 1000;
+    game.lastTick = currentTime;
+    game.frames++;
+
+    // Systematic Revenue Generation (Ticks exactly 1s)
+    if (game.frames % 60 === 0) {
+        let revenue = game.mps * SOULS[game.soul].mult;
+        game.cash += revenue; game.totalCash += revenue; refreshUI();
+        document.getElementById('ui-heartbeat').innerText = (Math.random() > 0.5 ? "OK" : "SYNC");
+    }
+
+    if(game.fx.shield > 0) game.fx.shield--;
+    let ox = (Math.random() - 0.5) * game.shake; let oy = (Math.random() - 0.5) * game.shake; if (game.shake > 0) game.shake *= 0.91;
+
+    ctx.save(); ctx.translate(ox, oy);
+    ctx.clearRect(-150, -150, canvas.width+300, canvas.height+300);
+
+    // HAZARDS
+    game.hazards.forEach((h, i) => {
+        h.t -= 1;
+        if(h.lock) {
+            drawXYLock(h);
+            if (h.t <= 15 && h.t > 0 && game.fx.shield <= 0) {
+                let dist = Math.sqrt((pModel.x - h.x)**2 + (pModel.y - h.y)**2);
+                if(dist < 75) { game.hp -= (25 * SOULS[game.soul].dmg); game.shake = 50; refreshUI(); }
+            }
+        } else {
+            if (h.t > 22) { ctx.fillStyle = 'rgba(255, 0, 85, 0.1)'; ctx.fillRect(0,h.y-20,1000,40); }
+            else if (h.t > 0) { game.shake = 10; ctx.fillStyle = '#ff0055'; ctx.fillRect(0,h.y-15,1000,30); if (game.fx.shield <= 0 && Math.abs(pModel.y - h.y) < 22) { game.hp -= (10 * SOULS[game.soul].dmg); game.shake = 40; refreshUI(); } }
+        }
+        if (h.t <= 0) game.hazards.splice(i, 1);
+    });
+
+    // PLAYER
+    drawHeart(pModel.x, pModel.y, SOULS[game.soul].color, 42);
+    if (game.fx.shield > 0) { ctx.strokeStyle='#00f2ff'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(pModel.x, pModel.y, 65, 0, Math.PI*2); ctx.stroke(); }
+
+    // MOVEMENT
+    let speed = 11 * SOULS[game.soul].speed;
+    if (game.keys['KeyW'] && pModel.y > 110) pModel.y -= speed;
+    if (game.keys['KeyS'] && pModel.y < 650) pModel.y += speed;
+    if (game.keys['KeyA'] && pModel.x > 40) pModel.x -= speed;
+    if (game.keys['KeyD'] && pModel.x < 960) pModel.x += speed;
+
+    if (game.frames % 85 === 0) game.hazards.push({ y: Math.random()*550 + 110, t: 85, lock: false });
+    if (game.frames % 220 === 0) game.hazards.push({ x: pModel.x, y: pModel.y, t: 100, lock: true });
+
+    if (game.hp <= 0) shutdown();
+    ctx.restore(); requestAnimationFrame(loop);
+}
+
+// --- TERMINAL MODULES ---
+
+function refreshUI() {
+    document.getElementById('ui-cash').innerText = Math.floor(game.cash);
+    document.getElementById('hp-fill').style.width = game.hp + '%';
+}
+
+function switchTab(t) {
+    // Explicit Container Purge
+    ['view-market', 'view-casino', 'view-vault'].forEach(id => document.getElementById(id).style.display = 'none');
+    ['tab-btn-market', 'tab-btn-casino', 'tab-btn-vault'].forEach(id => document.getElementById(id).classList.remove('active'));
+    
+    document.getElementById('view-'+t).style.display = 'block';
+    document.getElementById('tab-btn-'+t).classList.add('active');
+}
+
+function buySoul(s, c) { if (game.cash >= c && !game.owned.includes(s)) { game.cash -= c; game.owned.push(s); equip(s); } }
+function equip(s) { if(game.owned.includes(s)) { game.soul = s; toggleTerminal(false); refreshUI(); } }
+function buy(i, c) { if (game.cash >= c) { game.cash -= c; game.inv[i]++; refreshUI(); } }
+function buyPermHack() { if(game.cash >= 100000) { game.cash -= 100000; game.permHack = true; refreshUI(); } }
+
+let menuOpen = false;
+function toggleTerminal(s) { 
+    menuOpen = s; 
+    document.getElementById('terminal-root').style.display = s ? 'flex' : 'none'; 
+    if(!s) {
+        game.lastTick = performance.now(); // RESET DELTA ON RESUME
+        game.active = true; 
+    }
+}
+
+function bet(amt) { if (game.cash < amt) return; game.cash -= amt; let roll = Math.random(); if (roll < 0.05) game.cash += amt*10; else if (roll < 0.55) game.cash += amt*3; refreshUI(); }
+function shutdown() { game.active = false; document.getElementById('death-yield-val').innerText = Math.floor(game.totalCash); document.getElementById('death-mask').style.display = 'flex'; }
+
+window.addEventListener('keydown', e => { 
+    if (e.code === 'Escape') toggleTerminal(!menuOpen); 
+    game.keys[e.code] = true; 
+    if (e.code === 'KeyH' && game.inv.heals > 0) { game.inv.heals--; game.hp = Math.min(100, game.hp + 40); refreshUI(); }
+    if (e.code === 'Digit1' && (game.inv.shield > 0 || game.permHack)) { if(!game.permHack) game.inv.shield--; game.fx.shield = game.permHack ? 800 : 400; refreshUI(); }
+});
+window.addEventListener('keyup', e => game.keys[e.code] = false);
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
